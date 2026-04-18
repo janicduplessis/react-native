@@ -11,6 +11,7 @@
 #import <React/UIView+React.h>
 
 #import <React/RCTBackedTextInputDelegateAdapter.h>
+#import <React/RCTBackedTextInputViewLineHeightUtils.h>
 
 @interface RCTBackedTextViewDelegateAdapter (PendingTextInputEdit)
 - (void)invalidatePendingTextInputEdit;
@@ -400,6 +401,7 @@ static UIColor *defaultPlaceholderColor(void)
     [textAttributes setValue:defaultPlaceholderFont() forKey:NSFontAttributeName];
   }
 
+  RCTApplyPlaceholderBaselineOffset(textAttributes);
   return textAttributes;
 }
 
