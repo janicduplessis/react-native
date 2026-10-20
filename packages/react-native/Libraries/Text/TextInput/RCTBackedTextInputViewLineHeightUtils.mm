@@ -7,51 +7,55 @@
 
 #import "RCTBackedTextInputViewLineHeightUtils.h"
 
-static BOOL RCTNeedsLineHeightStrip(NSDictionary<NSAttributedStringKey, id> *attributes)
+static NSParagraphStyle *RCTParagraphStyleWithLineHeight(NSParagraphStyle *paragraphStyle, CGFloat lineHeight)
+{
+  NSMutableParagraphStyle *style = [paragraphStyle mutableCopy];
+  style.minimumLineHeight = lineHeight;
+  style.maximumLineHeight = lineHeight;
+  return style;
+}
+
+BOOL RCTLineHeightExceedsFont(NSDictionary<NSAttributedStringKey, id> *attributes)
 {
   UIFont *font = attributes[NSFontAttributeName];
   NSParagraphStyle *paragraphStyle = attributes[NSParagraphStyleAttributeName];
   return font && paragraphStyle && paragraphStyle.maximumLineHeight > font.lineHeight;
 }
 
-NSDictionary<NSAttributedStringKey, id> *RCTStripDefaultTextAttributesLineHeight(
-    NSDictionary<NSAttributedStringKey, id> *defaultTextAttributes)
+void RCTSetAttributedStringLineHeight(
+    NSMutableAttributedString *attributedString,
+    NSParagraphStyle *defaultParagraphStyle,
+    CGFloat lineHeight)
 {
-  if (!RCTNeedsLineHeightStrip(defaultTextAttributes)) {
-    return defaultTextAttributes;
+  [attributedString enumerateAttribute:NSParagraphStyleAttributeName
+                               inRange:NSMakeRange(0, attributedString.length)
+                               options:0
+                            usingBlock:^(NSParagraphStyle *paragraphStyle, NSRange range, __unused BOOL *stop) {
+                              [attributedString addAttribute:NSParagraphStyleAttributeName
+                                                       value:RCTParagraphStyleWithLineHeight(
+                                                                 paragraphStyle ?: defaultParagraphStyle, lineHeight)
+                                                       range:range];
+                            }];
+}
+
+NSDictionary<NSAttributedStringKey, id> *RCTTextAttributesWithoutExcessLineHeight(
+    NSDictionary<NSAttributedStringKey, id> *attributes)
+{
+  if (!RCTLineHeightExceedsFont(attributes)) {
+    return attributes;
   }
-  NSMutableDictionary<NSAttributedStringKey, id> *stripped = [defaultTextAttributes mutableCopy];
-  NSMutableParagraphStyle *strippedStyle = [defaultTextAttributes[NSParagraphStyleAttributeName] mutableCopy];
-  strippedStyle.minimumLineHeight = 0;
-  strippedStyle.maximumLineHeight = 0;
-  stripped[NSParagraphStyleAttributeName] = strippedStyle;
+  NSMutableDictionary<NSAttributedStringKey, id> *stripped = [attributes mutableCopy];
+  stripped[NSParagraphStyleAttributeName] =
+      RCTParagraphStyleWithLineHeight(attributes[NSParagraphStyleAttributeName], 0);
   return stripped;
 }
 
-void RCTStripAttributedStringLineHeights(NSMutableAttributedString *attributedString)
+void RCTApplyBaselineOffsetToAttributes(NSMutableDictionary<NSAttributedStringKey, id> *attributes)
 {
-  [attributedString
-      enumerateAttribute:NSParagraphStyleAttributeName
-                 inRange:NSMakeRange(0, attributedString.length)
-                 options:0
-              usingBlock:^(NSParagraphStyle *style, NSRange range, __unused BOOL *stop) {
-                if (!style || (style.maximumLineHeight == 0 && style.minimumLineHeight == 0)) {
-                  return;
-                }
-                NSMutableParagraphStyle *stripped = [style mutableCopy];
-                stripped.minimumLineHeight = 0;
-                stripped.maximumLineHeight = 0;
-                [attributedString addAttribute:NSParagraphStyleAttributeName value:stripped range:range];
-              }];
-}
-
-void RCTApplyPlaceholderBaselineOffset(NSMutableDictionary<NSAttributedStringKey, id> *placeholderAttributes)
-{
-  if (!RCTNeedsLineHeightStrip(placeholderAttributes)) {
+  if (!RCTLineHeightExceedsFont(attributes)) {
     return;
   }
-  NSParagraphStyle *paragraphStyle = placeholderAttributes[NSParagraphStyleAttributeName];
-  UIFont *font = placeholderAttributes[NSFontAttributeName];
-  placeholderAttributes[NSBaselineOffsetAttributeName] =
-      @((paragraphStyle.maximumLineHeight - font.lineHeight) / 2.0);
+  NSParagraphStyle *paragraphStyle = attributes[NSParagraphStyleAttributeName];
+  UIFont *font = attributes[NSFontAttributeName];
+  attributes[NSBaselineOffsetAttributeName] = @((paragraphStyle.maximumLineHeight - font.lineHeight) / 2.0);
 }

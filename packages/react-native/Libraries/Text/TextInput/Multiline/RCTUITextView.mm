@@ -401,7 +401,7 @@ static UIColor *defaultPlaceholderColor(void)
     [textAttributes setValue:defaultPlaceholderFont() forKey:NSFontAttributeName];
   }
 
-  RCTApplyPlaceholderBaselineOffset(textAttributes);
+  RCTApplyBaselineOffsetToAttributes(textAttributes);
   return textAttributes;
 }
 

@@ -63,12 +63,6 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
   UIView<RCTBackedTextInputViewProtocol, RCTBackedTextInputViewPendingEdit> *_backedTextInputView;
   NSUInteger _mostRecentEventCount;
   NSAttributedString *_lastStringStateWasUpdatedWith;
-  // The most-recent attributedString JS pushed via `_setAttributedString:`, kept
-  // unstripped (with the configured `lineHeight`). Used as the source of truth
-  // for state pushes — the displayed `attributedText` may have its paragraph-style
-  // line-height zeroed for single-line rendering, but the shadow node measures
-  // from state and needs the real line-height to keep the cell stable.
-  NSAttributedString *_sourceAttributedString;
 
   /*
    * UIKit uses either UITextField or UITextView as its UIKit element for <TextInput>. UITextField is for single line
@@ -818,21 +812,7 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
   NSAttributedString *attributedString = _backedTextInputView.attributedText;
   auto data = _state->getData();
   _lastStringStateWasUpdatedWith = attributedString;
-
-  // Single-line rendering may have stripped the paragraph-style line-height from
-  // the displayed `attributedText`, but the shadow node measures from state and
-  // needs the configured `lineHeight`. Use the saved unstripped source string
-  // when its content still matches the field; if the user has typed since the
-  // last push, fall back to building a fresh string from the field's text and
-  // the (unstripped) `defaultTextAttributes`.
-  NSAttributedString *sourceString = _sourceAttributedString;
-  if (![sourceString.string isEqualToString:attributedString.string]) {
-    sourceString = [[NSAttributedString alloc] initWithString:attributedString.string
-                                                   attributes:_backedTextInputView.defaultTextAttributes];
-    _sourceAttributedString = sourceString;
-  }
-
-  data.attributedStringBox = RCTAttributedStringBoxFromNSAttributedString(sourceString);
+  data.attributedStringBox = RCTAttributedStringBoxFromNSAttributedString([self _restoreLineHeight:attributedString]);
   _mostRecentEventCount += _comingFromJS ? 0 : 1;
   data.mostRecentEventCount = _mostRecentEventCount;
   _state->updateState(std::move(data));
@@ -869,31 +849,31 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
   [_backedTextInputView setSelectedTextRange:range notifyDelegate:YES];
 }
 
+// UITextField ignores NSBaselineOffsetAttributeName, so single-line text is shown without the line height and
+// centered by UITextField itself. The shadow node still measures the configured `lineHeight`, so `_updateState`
+// restores it before pushing the text to state.
+- (NSAttributedString *)_restoreLineHeight:(NSAttributedString *)attributedString
+{
+  NSDictionary<NSAttributedStringKey, id> *defaults = _backedTextInputView.defaultTextAttributes;
+  if ([_backedTextInputView isKindOfClass:[UITextView class]] || !RCTLineHeightExceedsFont(defaults)) {
+    return attributedString;
+  }
+  NSParagraphStyle *paragraphStyle = defaults[NSParagraphStyleAttributeName];
+  NSMutableAttributedString *restored = [attributedString mutableCopy];
+  RCTSetAttributedStringLineHeight(restored, paragraphStyle, paragraphStyle.maximumLineHeight);
+  return restored;
+}
+
 - (void)_setAttributedString:(NSAttributedString *)attributedString
 {
-  // Save the unstripped source for layout / state push before any display
-  // transformation runs. `_updateState` reads this back so the shadow node
-  // measures from the configured `lineHeight`, not the render-time strip.
-  _sourceAttributedString = [attributedString copy];
-
-  // When `lineHeight > font.lineHeight`, UIKit's draw paths anchor glyphs to the
-  // bottom of the paragraph line box. UITextView honors NSBaselineOffsetAttributeName
-  // to re-center; UITextField does not, so for single-line we zero the paragraph-style
-  // line-height (UITextField then renders at the font's natural metrics, and its
-  // built-in vertical centering positions the glyph in the bounds).
+  BOOL isMultiline = [_backedTextInputView isKindOfClass:[UITextView class]];
   NSDictionary<NSAttributedStringKey, id> *defaults = _backedTextInputView.defaultTextAttributes;
-  NSParagraphStyle *defaultParagraphStyle = defaults[NSParagraphStyleAttributeName];
-  UIFont *defaultFont = defaults[NSFontAttributeName];
-  if (attributedString.length > 0 && defaultParagraphStyle && defaultFont &&
-      defaultParagraphStyle.maximumLineHeight > defaultFont.lineHeight) {
+  if (RCTLineHeightExceedsFont(defaults)) {
+    NSParagraphStyle *defaultParagraphStyle = defaults[NSParagraphStyleAttributeName];
     NSMutableAttributedString *mutableString = [attributedString mutableCopy];
-    if ([_backedTextInputView isKindOfClass:[RCTUITextView class]]) {
-      // UIKit's typingAttributes drop NSParagraphStyle on the round-trip, so chars typed
-      // since the last state push arrive without a paragraph style. Re-seed those ranges
-      // (and ranges with a zero-line-height stub) from the default so UITextView resolves a
-      // consistent line-box height across the whole string. RCTApplyBaselineOffset then
-      // computes the centering offset using the max font.lineHeight present on each line —
-      // correct for mixed-font input from nested <Text> children.
+    if (isMultiline) {
+      // UITextView honors NSBaselineOffsetAttributeName. Characters typed since the last state push can arrive
+      // without a paragraph style (UIKit's typingAttributes drop it), so seed them from the default first.
       [mutableString enumerateAttribute:NSParagraphStyleAttributeName
                                 inRange:NSMakeRange(0, mutableString.length)
                                 options:0
@@ -906,7 +886,7 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
                              }];
       RCTApplyBaselineOffset(mutableString);
     } else {
-      RCTStripAttributedStringLineHeights(mutableString);
+      RCTSetAttributedStringLineHeight(mutableString, defaultParagraphStyle, 0);
     }
     attributedString = mutableString;
   }
@@ -920,7 +900,6 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
   // A single-line input that is not being edited has no cursor to keep: UIKit places one when editing begins.
   // Restoring it anyway makes UIKit scroll the field editor to it when the text doesn't fit, and the editor keeps
   // that offset after the text fits again, so text typed later in this view (also after recycling) is drawn too high.
-  BOOL isMultiline = [_backedTextInputView isKindOfClass:[UITextView class]];
   if (isMultiline || _backedTextInputView.isFirstResponder) {
     // Updating the UITextView attributedText, for example changing the lineHeight, the color or adding
     // a new paragraph with \n, causes the cursor to move to the end of the Text and scroll.

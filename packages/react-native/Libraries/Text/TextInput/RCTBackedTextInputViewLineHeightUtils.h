@@ -10,38 +10,33 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /*
- * When the configured `lineHeight` (encoded in `paragraphStyle.maximumLineHeight`)
- * exceeds the font's natural line height, UIKit's draw paths anchor glyphs to the
- * bottom of the paragraph line box. These helpers contain the small set of
- * transformations needed to re-center the glyph and the caret across the various
- * UIKit rendering paths used by `<TextInput>`.
+ * Whether the paragraph style line height in `attributes` is larger than the font's natural line height.
+ * UIKit then draws the glyphs at the bottom of the line box instead of centering them.
  */
+BOOL RCTLineHeightExceedsFont(NSDictionary<NSAttributedStringKey, id> *attributes);
 
 /*
- * Returns a copy of `defaultTextAttributes` with `paragraphStyle.{min,max}LineHeight`
- * zeroed when greater than the font's line height. UITextField / UITextView feed
- * `defaultTextAttributes` into `typingAttributes`, so handing them a stripped copy
- * makes the typed-text path render at the font's natural metrics — vertical centering
- * then positions the glyph in the bounds and the caret rect (sized from the same line
- * box) shrinks to match. Returns the input dictionary unchanged if no strip is needed.
+ * Sets `lineHeight` as the minimum and maximum line height of every paragraph style in `attributedString`.
+ * Ranges without a paragraph style get one derived from `defaultParagraphStyle`.
  */
-NSDictionary<NSAttributedStringKey, id> *RCTStripDefaultTextAttributesLineHeight(
-    NSDictionary<NSAttributedStringKey, id> *defaultTextAttributes);
+void RCTSetAttributedStringLineHeight(
+    NSMutableAttributedString *attributedString,
+    NSParagraphStyle *defaultParagraphStyle,
+    CGFloat lineHeight);
 
 /*
- * Per-range zero of `paragraphStyle.{min,max}LineHeight` on `attributedString`,
- * preserving any other paragraph-style fields (alignment, indent) the user may have
- * set on nested <Text>. No-ops on ranges that already have a zero line-height stub.
+ * Returns `attributes` with the paragraph style line height zeroed when it exceeds the font's natural line height.
+ * UITextField ignores NSBaselineOffsetAttributeName, so it is handed attributes without the line height and centers
+ * the text itself, which also sizes the caret to the font.
  */
-void RCTStripAttributedStringLineHeights(NSMutableAttributedString *attributedString);
+NSDictionary<NSAttributedStringKey, id> *RCTTextAttributesWithoutExcessLineHeight(
+    NSDictionary<NSAttributedStringKey, id> *attributes);
 
 /*
- * Adds `NSBaselineOffsetAttributeName` to `placeholderAttributes` when
- * `paragraphStyle.maximumLineHeight > font.lineHeight`. The placeholder UILabel
- * draw path used by both UITextField.attributedPlaceholder and
- * RCTUITextView._placeholderView honors baseline offset, so a single uniform offset
- * is all that's needed to re-center the placeholder glyph in the line box.
+ * Adds the NSBaselineOffsetAttributeName that centers the glyphs in a line box taller than the font.
+ * UILabel (which draws both placeholders) and UITextView honor it. Same math as RCTApplyBaselineOffset in
+ * textlayoutmanager, which React-RCTText cannot depend on.
  */
-void RCTApplyPlaceholderBaselineOffset(NSMutableDictionary<NSAttributedStringKey, id> *placeholderAttributes);
+void RCTApplyBaselineOffsetToAttributes(NSMutableDictionary<NSAttributedStringKey, id> *attributes);
 
 NS_ASSUME_NONNULL_END
